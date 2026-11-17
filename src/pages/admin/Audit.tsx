@@ -15,6 +15,7 @@ const ACTIONS: Record<string, { label: string; color: string }> = {
   'staff.create': { label: 'Creó miembro del equipo', color: '#A78BFA' },
   'self.password_change': { label: 'Cambió su contraseña', color: '#E8B339' },
   'self.email_change': { label: 'Cambió su correo', color: '#E8B339' },
+  'admin.reset_breakglass': { label: 'Reseteo de emergencia', color: '#FF5C5C' },
 };
 
 const FILTERS: [string, string][] = [

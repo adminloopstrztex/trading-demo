@@ -13,7 +13,6 @@ const STARTING_BALANCE = 10000;
 const ALLOWED_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5180';
 
 // JWT secret: required in production; in dev, generate an ephemeral random one
-// (never a hardcoded constant, which would let anyone forge admin tokens).
 let SECRET = process.env.JWT_SECRET;
 if (!SECRET) {
   if (process.env.NODE_ENV === 'production') {
@@ -27,15 +26,14 @@ if (!SECRET) {
   );
 }
 
-// Cloudflare Turnstile (captcha anti-bot). El secreto se define por entorno;
-// si falta, la verificación se omite (útil en desarrollo local sin llaves).
+// Cloudflare Turnstile (captcha anti-bot).
 const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET;
 if (!TURNSTILE_SECRET && process.env.NODE_ENV === 'production') {
   console.warn('[Stratex] TURNSTILE_SECRET no definido en producción: el captcha del registro NO se validará.');
 }
 
 async function verifyTurnstile(token, ip) {
-  if (!TURNSTILE_SECRET) return true; // no configurado: no bloquear
+  if (!TURNSTILE_SECRET) return true;
   if (typeof token !== 'string' || !token) return false;
   try {
     const form = new URLSearchParams();
@@ -57,14 +55,12 @@ load();
 
 const app = express();
 app.disable('x-powered-by');
-// Detrás de Cloudflare/Railway: confiar en el primer proxy para leer la IP real
-// del cliente (necesario para que el rate limiting sea por-usuario, no global).
 app.set('trust proxy', 1);
-app.use(helmet()); // incluye HSTS, X-Content-Type-Options, etc.
+app.use(helmet());
 app.use(cors({ origin: ALLOWED_ORIGIN }));
 app.use(express.json({ limit: '64kb' }));
 
-// Límite estricto en autenticación (anti fuerza bruta).
+// Límite estricto en autenticación
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -73,8 +69,7 @@ const authLimiter = rateLimit({
   message: { error: 'Demasiados intentos. Espera unos minutos.' },
 });
 
-// Límite global anti-abuso para toda la API (generoso para uso normal,
-// corta scraping/floods). ~1.1 req/s sostenidas por IP.
+// Límite global anti-abuso
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 1000,
@@ -88,19 +83,6 @@ app.use('/api', apiLimiter);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
 
-// Role-based access control for the back-office team.
-//  admin   – full control, can manage roles
-//  support – manage customers (moderate status/KYC, notes) but not reset/delete or roles
-//  viewer  – analista: ve el CRM, deja notas y resetea el saldo demo (virtual) de
-//            un cliente; NO puede borrar clientes, cambiar contraseñas ni moderar.
-//  user    – end customer (trader), no CRM access
-//
-// Permisos finos:
-//  users.moderate     – cambiar estado/KYC/etiquetas
-//  users.notes        – añadir notas a un cliente
-//  users.resetBalance – reiniciar el saldo demo (virtual) de un cliente
-//  users.reset        – acciones destructivas: borrar cliente, resetear contraseña, purgas
-//  roles.manage       – gestionar el equipo y sus roles
 const ROLE_PERMS = {
   admin: ['crm.view', 'users.moderate', 'users.notes', 'users.resetBalance', 'users.reset', 'roles.manage'],
   support: ['crm.view', 'users.moderate', 'users.notes'],
@@ -121,7 +103,6 @@ function requirePerm(perm) {
     hasPerm(req.user, perm) ? next() : res.status(403).json({ error: 'No tienes permiso para esta acción' });
 }
 
-// Bitácora: registra una acción del CRM. Nunca debe romper la acción principal.
 function logAction(req, action, target, detail) {
   try {
     recordAudit({
@@ -151,9 +132,6 @@ function accountSnapshot(u) {
   };
 }
 
-// Trigger rules for pending orders:
-//  buy limit  → price fell to/below target;  sell limit → price rose to/above target
-//  buy stop   → price rose to/above target;  sell stop  → price fell to/below target
 function orderTriggered(order, price) {
   if (order.type === 'limit') {
     return order.side === 'buy' ? price <= order.targetPrice : price >= order.targetPrice;
@@ -161,8 +139,6 @@ function orderTriggered(order, price) {
   return order.side === 'buy' ? price >= order.targetPrice : price <= order.targetPrice;
 }
 
-// executes a market fill against a user (server-authoritative math + checks).
-// Returns { ok } or { error }.
 function fillOrder(user, symbol, side, quantity, price) {
   if (side === 'buy') {
     const cost = quantity * price;
@@ -189,6 +165,7 @@ function fillOrder(user, symbol, side, quantity, price) {
   ].slice(0, 500);
   return { ok: true };
 }
+
 function crmUser(u) {
   const invested = u.holdings.reduce((s, h) => s + h.avgPrice * h.quantity, 0);
   const volume = u.transactions.reduce((s, t) => s + t.quantity * t.price, 0);
@@ -231,7 +208,6 @@ function touch(user) {
   user.lastActiveAt = Date.now();
 }
 
-// Onboarding survey (all fields optional). Used to tailor the educational experience.
 const SURVEY_GOALS = ['basics', 'strategies', 'crypto', 'ready-to-invest', 'other'];
 function sanitizeSurvey(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -245,7 +221,6 @@ function sanitizeSurvey(raw) {
   if (tradingExperience === null && techComfort === null && goal === null) return null;
   return { tradingExperience, techComfort, goal };
 }
-// wraps async handlers so rejected promises become 500s instead of crashes
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ---- auth ----
@@ -302,7 +277,6 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
   if (typeof email !== 'string' || typeof password !== 'string')
     return res.status(400).json({ error: 'Datos inválidos' });
   const user = findUserByEmail(email);
-  // constant-ish response: always run a compare to reduce user-enumeration timing
   const ok = user ? bcrypt.compareSync(password, user.passwordHash) : bcrypt.compareSync(password, '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidin');
   if (!user || !ok) return res.status(401).json({ error: 'Email o contraseña incorrectos' });
   if (user.status === 'suspended') return res.status(403).json({ error: 'Cuenta suspendida' });
@@ -316,8 +290,6 @@ app.get('/api/auth/me', auth, (req, res) => {
   res.json({ user: publicUser(req.user), account: accountSnapshot(req.user) });
 });
 
-// Cambiar la propia contraseña. Restringido al admin: en el back-office solo el
-// administrador gestiona contraseñas (las suyas y, vía reset, las de los demás).
 app.post('/api/auth/password', authLimiter, auth, (req, res) => {
   if (req.user.role !== 'admin')
     return res.status(403).json({ error: 'Solo el administrador puede cambiar contraseñas' });
@@ -336,7 +308,6 @@ app.post('/api/auth/password', authLimiter, auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Cambio de correo propio (verifica la contraseña actual).
 app.post('/api/auth/email', authLimiter, auth, (req, res) => {
   const { newEmail, currentPassword } = req.body || {};
   if (typeof newEmail !== 'string' || typeof currentPassword !== 'string')
@@ -358,12 +329,11 @@ app.post('/api/auth/email', authLimiter, auth, (req, res) => {
     if (hasPerm(req.user, 'crm.view')) logAction(req, 'self.email_change', req.user, `nuevo correo: ${email}`);
     res.json({ ok: true, email });
   } catch {
-    // Violación de UNIQUE u otro error de escritura
     res.status(409).json({ error: 'No se pudo actualizar el correo (¿ya está en uso?)' });
   }
 });
 
-// ---- trading: server is authoritative for balance & positions ----
+// ---- trading ----
 app.post(
   '/api/account/trade',
   auth,
@@ -378,8 +348,6 @@ app.post(
     if (!Number.isFinite(quantity) || quantity <= 0)
       return res.status(400).json({ error: 'Cantidad inválida' });
 
-    // For live (crypto) symbols the server fetches the real price and ignores
-    // whatever the client sent, so a client cannot execute at a fake price.
     if (SYMBOLS[symbol].live) {
       const livePrice = await fetchLivePrice(symbol);
       if (livePrice) price = livePrice;
@@ -398,7 +366,6 @@ app.post(
   })
 );
 
-// ---- pending orders (limit / stop) ----
 app.post(
   '/api/account/orders',
   auth,
@@ -435,9 +402,6 @@ app.delete('/api/account/orders/:id', auth, (req, res) => {
   res.json({ account: accountSnapshot(r.user) });
 });
 
-// Reinicio de fondos de práctica, iniciado por el propio usuario: vuelve al saldo
-// virtual inicial y limpia posiciones, historial y órdenes pendientes. Es una
-// acción self-service (nunca un admin acreditando saldo) y solo afecta su cuenta.
 app.post('/api/account/reset', auth, (req, res) => {
   const r = updateUser(req.user.id, (user) => {
     user.virtualBalance = STARTING_BALANCE;
@@ -449,15 +413,10 @@ app.post('/api/account/reset', auth, (req, res) => {
   res.json({ account: accountSnapshot(r.user) });
 });
 
-// Called by the client's price watcher when a pending order's trigger condition
-// is met. The server re-validates: for live symbols it re-checks against the real
-// price, and executes at the authoritative price. Prevents fake-price fills.
 app.post(
   '/api/account/orders/:id/execute',
   auth,
   wrap(async (req, res) => {
-    // Read once to learn the order's symbol so we can fetch its live price
-    // (the async part), then re-validate everything atomically inside updateUser.
     const pre = findUserById(req.user.id);
     const preOrder = (pre?.pendingOrders || []).find((o) => o.id === req.params.id);
     if (!preOrder) return res.status(404).json({ error: 'Orden no encontrada' });
@@ -472,12 +431,10 @@ app.post(
     const r = updateUser(req.user.id, (user) => {
       const order = (user.pendingOrders || []).find((o) => o.id === req.params.id);
       if (!order) return { error: 'Orden no encontrada', status: 404 };
-      // verify the trigger actually holds at the authoritative price
       if (!orderTriggered(order, price)) return { error: 'La condición aún no se cumple', status: 409 };
 
       const result = fillOrder(user, order.symbol, order.side, order.quantity, price);
       if (result.error) {
-        // e.g. insufficient funds when it triggers: drop the order so it doesn't loop
         user.pendingOrders = user.pendingOrders.filter((o) => o.id !== order.id);
         return { error: result.error, status: 400, persist: true };
       }
@@ -492,13 +449,11 @@ app.post(
 );
 
 // ---- CRM (admin) ----
-// period-over-period % change: current window (last `win` ms) vs the window before it
 function deltaPct(curr, prev) {
   if (prev === 0) return curr > 0 ? 100 : 0;
   return Math.round(((curr - prev) / prev) * 100);
 }
 
-// Experience level bucket from the 1–10 onboarding scale.
 function experienceLevel(score) {
   if (score == null) return null;
   if (score <= 3) return 'beginner';
@@ -506,7 +461,6 @@ function experienceLevel(score) {
   return 'advanced';
 }
 
-// Aggregates of the onboarding survey across a set of users.
 function surveyStats(users) {
   const answered = users.filter((u) => u.survey);
   const avg = (key) => {
@@ -539,7 +493,6 @@ app.get('/api/admin/metrics', auth, requirePerm('crm.view'), (_req, res) => {
   const prevFrom = now - 2 * win;
   const activeUsers = users.filter((u) => u.transactions.length > 0);
 
-  // period-over-period aggregates (30d vs prior 30d)
   let signupsCurr = 0, signupsPrev = 0, tradesCurr = 0, tradesPrev = 0, volCurr = 0, volPrev = 0;
   for (const u of users) {
     if (u.createdAt >= currFrom) signupsCurr++;
@@ -608,7 +561,7 @@ app.get('/api/admin/timeseries', auth, requirePerm('crm.view'), (req, res) => {
     buckets.push({ from, to: from + dayMs, date: new Date(from).toISOString().slice(0, 10), signups: 0, trades: 0, volume: 0 });
   }
   const bucketFor = (ts) => {
-    if (ts < start) return -1; // before window (still counts for cumulative)
+    if (ts < start) return -1;
     const idx = Math.floor((ts - start) / dayMs);
     return idx >= 0 && idx < days ? idx : -2;
   };
@@ -700,8 +653,7 @@ app.patch('/api/admin/users/:id', auth, requirePerm('users.moderate'), (req, res
   res.json(crmUser(user));
 });
 
-// Reiniciar el saldo demo (virtual) de un cliente al inicial. Permiso fino
-// users.resetBalance (admin y analista). No borra la cuenta ni toca credenciales.
+// Reiniciar el saldo demo (virtual) de un cliente a $10,000
 app.post('/api/admin/users/:id/reset-balance', auth, requirePerm('users.resetBalance'), (req, res) => {
   const target = findUserById(req.params.id);
   if (!target || target.role !== 'user') return res.status(404).json({ error: 'No encontrado' });
@@ -716,8 +668,32 @@ app.post('/api/admin/users/:id/reset-balance', auth, requirePerm('users.resetBal
   res.json(crmUser(r.user));
 });
 
-// ---- etiquetas de cliente (cualquier miembro del CRM: crm.view) ----
-// Etiquetas libres para identificar/categorizar clientes. Escritura atómica.
+// Modificar saldo virtual de un cliente a cualquier monto personalizado
+app.post('/api/admin/users/:id/balance', auth, requirePerm('users.resetBalance'), (req, res) => {
+  const { balance: inputBalance, newBalance } = req.body || {};
+  const balance = Number(inputBalance ?? newBalance);
+  
+  if (!Number.isFinite(balance) || balance < 0) {
+    return res.status(400).json({ error: 'Saldo inválido. Debe ser un número igual o mayor a cero.' });
+  }
+
+  const target = findUserById(req.params.id);
+  if (!target || target.role !== 'user') return res.status(404).json({ error: 'Usuario no encontrado' });
+  
+  const oldBalance = target.virtualBalance;
+  
+  const r = updateUser(target.id, (u) => {
+    u.virtualBalance = balance;
+  });
+  
+  if (r.notFound) return res.status(404).json({ error: 'Usuario no encontrado' });
+  
+  logAction(req, 'user.update_balance', target, `modificó el saldo de $${oldBalance} a $${balance}`);
+  
+  res.json(crmUser(r.user));
+});
+
+// ---- etiquetas de cliente ----
 app.post('/api/admin/users/:id/tags', auth, requirePerm('crm.view'), (req, res) => {
   const raw = typeof req.body?.tag === 'string' ? req.body.tag.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
   if (!raw) return res.status(400).json({ error: 'Etiqueta vacía' });
@@ -744,7 +720,6 @@ app.delete('/api/admin/users/:id/tags/:tag', auth, requirePerm('crm.view'), (req
   res.json({ tags: r.user.tags });
 });
 
-// Catálogo de etiquetas existentes con conteo (para sugerencias/autocompletado).
 app.get('/api/admin/tags', auth, requirePerm('crm.view'), (_req, res) => {
   const counts = {};
   for (const u of getDb().users) {
@@ -757,9 +732,6 @@ app.get('/api/admin/tags', auth, requirePerm('crm.view'), (_req, res) => {
   res.json(tags);
 });
 
-// Bulk import of customers from a spreadsheet (client parses CSV → sends rows in
-// batches). Creates `user` accounts; passwords are set to a shared default (hashed
-// once, never imported), emails are de-duplicated against existing accounts.
 app.post('/api/admin/users/import', auth, requirePerm('users.moderate'), (req, res) => {
   const rows = Array.isArray(req.body?.users) ? req.body.users : null;
   if (!rows) return res.status(400).json({ error: 'Formato inválido: falta "users"' });
@@ -767,7 +739,7 @@ app.post('/api/admin/users/import', auth, requirePerm('users.moderate'), (req, r
 
   const dp = typeof req.body?.defaultPassword === 'string' ? req.body.defaultPassword : '';
   const defaultPassword = dp.length >= 6 ? dp : 'demo1234';
-  const passwordHash = bcrypt.hashSync(defaultPassword, 10); // hashed once, reused for the batch
+  const passwordHash = bcrypt.hashSync(defaultPassword, 10);
 
   const now = Date.now();
   const errors = [];
@@ -827,7 +799,6 @@ app.post('/api/admin/users/:id/notes', auth, requirePerm('users.notes'), (req, r
   res.json(note);
 });
 
-// Crear un cliente manualmente desde el CRM (rol 'user').
 app.post('/api/admin/users', auth, requirePerm('users.moderate'), (req, res) => {
   const { name, email, phone, password } = req.body || {};
   if (typeof name !== 'string' || typeof email !== 'string')
@@ -865,7 +836,6 @@ app.post('/api/admin/users', auth, requirePerm('users.moderate'), (req, res) => 
   res.status(201).json(crmUser(user));
 });
 
-// Eliminar un cliente (acción destructiva → permiso users.reset, solo admin).
 app.delete('/api/admin/users/:id', auth, requirePerm('users.reset'), (req, res) => {
   const user = findUserById(req.params.id);
   if (!user || user.role !== 'user') return res.status(404).json({ error: 'No encontrado' });
@@ -875,9 +845,6 @@ app.delete('/api/admin/users/:id', auth, requirePerm('users.reset'), (req, res) 
   res.json({ ok: true });
 });
 
-// Limpieza única de los usuarios semilla de demostración (correos @example.com).
-// Diseñada para ser segura: solo borra clientes de prueba (role 'user' con email
-// @example.com). Nunca toca al admin, al staff ni a usuarios reales registrados.
 app.post('/api/admin/users/purge-demo', auth, requirePerm('users.reset'), (req, res) => {
   const demo = getDb().users.filter(
     (u) => u.role === 'user' && /@example\.com$/i.test(u.email || '')
@@ -887,9 +854,6 @@ app.post('/api/admin/users/purge-demo', auth, requirePerm('users.reset'), (req, 
   res.json({ ok: true, deleted: demo.length });
 });
 
-// Vaciado total de usuarios para dejar un entorno limpio de pruebas. Elimina a
-// TODOS los usuarios EXCEPTO la propia cuenta admin que ejecuta la acción (para
-// no perder el acceso al CRM). Requiere el permiso más alto (roles.manage).
 app.post('/api/admin/users/purge-all', auth, requirePerm('roles.manage'), (req, res) => {
   const others = getDb().users.filter((u) => u.id !== req.user.id);
   for (const u of others) deleteUser(u.id);
@@ -897,7 +861,6 @@ app.post('/api/admin/users/purge-all', auth, requirePerm('roles.manage'), (req, 
   res.json({ ok: true, deleted: others.length });
 });
 
-// Restablecer la contraseña de un cliente (admin → permiso users.reset).
 app.post('/api/admin/users/:id/password', auth, requirePerm('users.reset'), (req, res) => {
   const { newPassword } = req.body || {};
   if (typeof newPassword !== 'string' || newPassword.length < 6)
@@ -934,7 +897,6 @@ app.patch('/api/admin/users/:id/role', auth, requirePerm('roles.manage'), (req, 
   res.json({ id: user.id, name: user.name, email: user.email, role: user.role });
 });
 
-// create a brand-new staff account
 app.post('/api/admin/staff', auth, requirePerm('roles.manage'), (req, res) => {
   const { name, email, password, role } = req.body || {};
   if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string')
@@ -967,7 +929,6 @@ app.post('/api/admin/staff', auth, requirePerm('roles.manage'), (req, res) => {
   res.json({ id: user.id, name: user.name, email: user.email, role: user.role, lastActiveAt: user.lastActiveAt });
 });
 
-// Bitácora de auditoría (solo admin: roles.manage).
 app.get('/api/admin/audit', auth, requirePerm('roles.manage'), (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 25));
@@ -990,6 +951,43 @@ app.get('/api/admin/audit', auth, requirePerm('roles.manage'), (req, res) => {
   });
 });
 
+// Break-glass: restablecer la contraseña del admin cuando se perdió el acceso.
+// Deshabilitado por defecto; solo responde si existe ADMIN_RESET_TOKEN y se envía
+// ese token por la cabecera x-reset-token. Úsalo una vez y luego ELIMINA la
+// variable en Railway para volver a cerrar esta puerta.
+app.post('/api/admin/reset-admin', authLimiter, (req, res) => {
+  const token = process.env.ADMIN_RESET_TOKEN;
+  if (!token) return res.status(404).json({ error: 'No disponible' });
+  if ((req.headers['x-reset-token'] || '') !== token)
+    return res.status(403).json({ error: 'Token inválido' });
+
+  const { email, newPassword } = req.body || {};
+  if (typeof newPassword !== 'string' || newPassword.length < 8)
+    return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 8 caracteres' });
+
+  let target;
+  if (typeof email === 'string' && email.trim()) {
+    target = findUserByEmail(email.trim());
+    if (!target) return res.status(404).json({ error: 'No existe una cuenta con ese correo' });
+  } else {
+    target = getDb().users.find((u) => u.role === 'admin');
+    if (!target) return res.status(404).json({ error: 'No se encontró una cuenta admin' });
+  }
+  if (target.role !== 'admin')
+    return res.status(400).json({ error: 'La cuenta indicada no es administrador' });
+
+  const r = updateUser(target.id, (u) => {
+    u.passwordHash = bcrypt.hashSync(newPassword, 10);
+  });
+  if (r.notFound) return res.status(404).json({ error: 'No encontrado' });
+  logAction(req, 'admin.reset_breakglass', target, 'reseteo de contraseña de emergencia');
+  res.json({
+    ok: true,
+    email: target.email,
+    note: 'Contraseña actualizada. Elimina ADMIN_RESET_TOKEN en Railway para cerrar esta puerta.',
+  });
+});
+
 // fallback error handler
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
@@ -997,12 +995,6 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: 'Error interno' });
 });
 
-// Recuperación / bootstrap de administrador. Si se definen ADMIN_EMAIL y
-// ADMIN_PASSWORD por entorno (algo que solo el dueño del proyecto puede hacer en
-// Railway), al arrancar se asegura que exista un admin con esas credenciales:
-// si el correo ya existe, se le restablece la contraseña y el rol admin; si no,
-// se crea. Sirve para recuperar el acceso cuando se olvidan las credenciales.
-// No expone nada públicamente: depende de variables de entorno privadas.
 function bootstrapAdmin() {
   const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD || '';
@@ -1044,7 +1036,6 @@ function bootstrapAdmin() {
   }
 }
 
-// Only start the HTTP listener when run as a real server, not when imported by tests.
 if (process.env.NODE_ENV !== 'test') {
   bootstrapAdmin();
   app.listen(PORT, () => {
