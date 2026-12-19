@@ -6,7 +6,13 @@ import Toaster from './components/Toaster';
 import CommandPalette from './components/CommandPalette';
 import Login from './pages/Login';
 import Landing from './pages/Landing';
+import Maintenance from './pages/Maintenance';
 import AppShell from './components/AppShell';
+
+// Modo mantenimiento: cuando está activo, toda la web muestra la página de
+// "volvemos pronto" en lugar de la app. Para reactivar la web, pon este valor
+// en false (o define VITE_MAINTENANCE="0" en Vercel) y vuelve a desplegar.
+const MAINTENANCE = (import.meta.env.VITE_MAINTENANCE ?? '1') !== '0';
 
 // The app (/app/*) is lazy-loaded so the charting library (lightweight-charts)
 // and app pages stay out of the initial bundle that the public landing loads.
@@ -38,8 +44,12 @@ export default function App() {
   const ready = useAccountStore((s) => s.ready);
 
   useEffect(() => {
+    if (MAINTENANCE) return;
     restore();
   }, [restore]);
+
+  // Mantenimiento: corta antes de cualquier ruta o llamada al backend.
+  if (MAINTENANCE) return <Maintenance />;
 
   if (!ready) return <FullScreenLoader />;
 
