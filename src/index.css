@@ -151,6 +151,19 @@ html.js-motion [data-reveal].is-in {
   animation: strx-toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* ---- Loader shimmer (barra de "descarga" activa) ---- */
+@keyframes strx-shimmer {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+.strx-shimmer {
+  animation: strx-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 /* ---- Price tick flash ---- */
 @keyframes strx-flash-up {
   0% {

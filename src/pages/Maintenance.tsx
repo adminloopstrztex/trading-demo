@@ -4,7 +4,7 @@ import Logo from '../components/Logo';
 // ---- Ventana de la "descarga" ----------------------------------------------
 // El porcentaje avanza solo con el tiempo real: ~1% ahora → 100% el viernes.
 // Ajusta estas fechas para cambiar inicio/fin (hora local del visitante).
-const START = new Date(2026, 11, 21, 18, 30, 0).getTime(); // lun 21 dic, 6:30 p.m.
+const START = new Date(2026, 11, 21, 17, 30, 0).getTime(); // lun 21 dic, 5:30 p.m.
 const END = new Date(2026, 11, 25, 18, 0, 0).getTime(); //   vie 25 dic, 6:00 p.m.
 const TOTAL_GB = 128; // "tamaño" total simulado de la descarga
 
@@ -21,7 +21,8 @@ export default function Maintenance() {
   const [speed, setSpeed] = useState(12.4);
 
   useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 1000);
+    // 150ms: suficientemente rápido para ver correr los últimos decimales.
+    const tick = setInterval(() => setNow(Date.now()), 150);
     // velocidad "en vivo" (solo cosmética)
     const spd = setInterval(() => setSpeed(7 + Math.random() * 9), 700);
     return () => {
@@ -35,7 +36,14 @@ export default function Maintenance() {
   const pctNum = pct * 100;
   const done = pct >= 1;
 
-  const loadedGb = (pct * TOTAL_GB).toFixed(1);
+  // El % se parte en una cabecera estable (1 decimal) + una cola de decimales
+  // finos que avanza en tiempo real → se ve subir cada momento.
+  const full = pctNum.toFixed(4); // p. ej. "1.0423"
+  const dot = full.indexOf('.');
+  const head = full.slice(0, dot + 2); // "1.0"
+  const tail = full.slice(dot + 2); //    "423"
+
+  const loadedGb = (pct * TOTAL_GB).toFixed(2);
   const step = done ? '¡Listo! Finalizando…' : STEPS[Math.floor(now / 3200) % STEPS.length];
 
   return (
@@ -59,22 +67,32 @@ export default function Maintenance() {
           Estamos cargando Stratex
         </h1>
 
-        {/* Porcentaje grande */}
+        {/* Porcentaje grande: cabecera estable + cola de decimales que corre */}
         <div
-          className="mt-8 font-mono font-semibold leading-none tracking-tight text-[#16C784] tabular-nums"
-          style={{ fontSize: 'clamp(3rem, 11vw, 6rem)', textShadow: '0 0 60px rgba(22,199,132,0.3)' }}
+          className="mt-8 flex items-baseline justify-center font-mono font-semibold leading-none tracking-tight text-[#16C784] tabular-nums"
+          style={{ textShadow: '0 0 60px rgba(22,199,132,0.3)' }}
         >
-          {pctNum.toFixed(1)}
-          <span className="text-[0.4em] text-[#8FE9C4]">%</span>
+          <span style={{ fontSize: 'clamp(3rem, 11vw, 6rem)' }}>{head}</span>
+          <span className="text-[#16C784]/70" style={{ fontSize: 'clamp(1.4rem, 5vw, 2.6rem)' }}>
+            {tail}
+          </span>
+          <span className="ml-0.5 text-[#8FE9C4]" style={{ fontSize: 'clamp(1.4rem, 5vw, 2.6rem)' }}>
+            %
+          </span>
         </div>
 
-        {/* Barra de progreso */}
+        {/* Barra de progreso con brillo recorriéndola */}
         <div className="mt-6 w-full max-w-md">
-          <div className="h-2.5 overflow-hidden rounded-full border border-[#1E2128] bg-[#101216]">
+          <div className="relative h-2.5 overflow-hidden rounded-full border border-[#1E2128] bg-[#101216]">
             <div
               className="h-full rounded-full bg-[#16C784] transition-[width] duration-700 ease-out"
               style={{ width: `${pctNum}%`, boxShadow: '0 0 16px rgba(22,199,132,0.5)' }}
             />
+            {!done && (
+              <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+                <div className="strx-shimmer h-full w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+              </div>
+            )}
           </div>
           <div className="mt-2.5 flex items-center justify-between font-mono text-[11px] text-[#8B92A0] tabular-nums">
             <span>
