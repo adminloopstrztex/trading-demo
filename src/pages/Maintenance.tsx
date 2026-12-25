@@ -5,17 +5,24 @@ import Logo from '../components/Logo';
 // loading : START → ERROR_AT   (sube de ~1% a ~99%)
 // error   : ERROR_AT → END     (se "rompe": error que están solucionando)
 // done    : END en adelante    (100% completado)
-const START = new Date(2026, 11, 21, 17, 30, 0).getTime(); // lun 21 dic, 5:30 p.m.
-const ERROR_AT = new Date(2026, 11, 25, 18, 0, 0).getTime(); // vie 25 dic, 6:00 p.m.
-const END = new Date(2026, 11, 25, 23, 0, 0).getTime(); //     vie 25 dic, 11:00 p.m.
+// Reinicio: arranca "ahora" (lun 9:54 p.m.) en ~1% y se retrasa a la próxima semana.
+const START = new Date(2026, 11, 25, 18, 30, 0).getTime(); //  inicio (lun 9:54 p.m.)
+const ERROR_AT = new Date(2027, 0, 1, 18, 0, 0).getTime(); //  vie próx., 6:00 p.m.
+const END = new Date(2027, 0, 1, 23, 0, 0).getTime(); //       vie próx., 11:00 p.m.
+const STARTED_LABEL = 'lun · 9:54 p.m.';
 const TOTAL_GB = 128;
 
 const STEPS = [
-  'Sincronizando datos del mercado…',
-  'Descargando históricos de precios…',
-  'Cargando libros de órdenes…',
-  'Indexando instrumentos…',
-  'Optimizando la plataforma…',
+  'Compilando la terminal de trading…',
+  'Sincronizando feeds de mercado por WebSocket…',
+  'Migrando la base de datos a PostgreSQL…',
+  'Desplegando la API en el nuevo servidor…',
+  'Cargando libros de órdenes y velas históricas…',
+  'Optimizando el motor de ejecución de órdenes…',
+  'Configurando WAF, SSL y rate limiting…',
+  'Indexando instrumentos: cripto, acciones y forex…',
+  'Calibrando los gráficos en tiempo real…',
+  'Verificando la integridad de los datos de mercado…',
 ];
 
 export default function Maintenance() {
@@ -138,6 +145,9 @@ export default function Maintenance() {
             <p className="mt-6 font-mono text-xs text-[#5B6472]">{step}</p>
             <p className="mt-1.5 text-sm text-[#B8BFCC]">
               La descarga finaliza el <span className="font-medium text-[#F2F3F5]">viernes</span>. Vuelve pronto.
+            </p>
+            <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.15em] text-[#5B6472]">
+              Iniciado: {STARTED_LABEL}
             </p>
           </>
         )}
